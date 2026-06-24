@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cachet-config
+data:
+  APP_ENV: "production"
+  APP_DEBUG: "false"
+  # Public URL — patch per overlay.
+  APP_URL: "https://status.example.com"
+  # Database — shared postgres component. Credentials come from postgres-secret;
+  # a table prefix keeps Cachet's tables namespaced inside the shared DB.
+  DB_DRIVER: "pgsql"
+  DB_HOST: "postgres"
+  DB_PORT: "5432"
+  DB_PREFIX: "chq_"
+  # Cache / session / queue via the shared redis component.
+  CACHE_DRIVER: "redis"
+  SESSION_DRIVER: "redis"
+  QUEUE_DRIVER: "redis"
+  REDIS_HOST: "redis"
+  REDIS_PORT: "6379"
+  REDIS_DATABASE: "0"
