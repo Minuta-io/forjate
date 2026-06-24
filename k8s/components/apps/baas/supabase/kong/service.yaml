@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: supabase-kong
+spec:
+  selector:
+    app: supabase-kong
+  ports:
+    - protocol: TCP
+      port: 8000
+      targetPort: 8000
