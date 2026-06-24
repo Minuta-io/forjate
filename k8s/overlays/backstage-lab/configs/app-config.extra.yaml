@@ -1,0 +1,79 @@
+# LOCAL validation config — overrides the component's generic app-config.
+# Tuned for `kubectl port-forward svc/backstage 7007:7007` + guest login.
+#
+# Use 127.0.0.1 (NOT localhost): the backend makes internal service-to-service
+# HTTP calls to backend.baseUrl. "localhost" resolves to IPv6 ::1 first inside
+# the container, but the server binds IPv4 — so those internal calls fail with
+# ERR_STREAM_PREMATURE_CLOSE (breaks the Kubernetes tab + search). 127.0.0.1
+# forces IPv4. Open the UI at http://127.0.0.1:7007 (same loopback as localhost).
+app:
+  baseUrl: http://127.0.0.1:7007
+
+backend:
+  baseUrl: http://127.0.0.1:7007
+  # NOTE: do NOT set backend.listen here. The baked app-config.production.yaml
+  # uses the string form (':7007'); redefining it as an object forces a deep
+  # merge that Backstage rejects (string-vs-object type conflict).
+  cors:
+    origin: http://127.0.0.1:7007
+    methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+    credentials: true
+  auth:
+    keys:
+      - secret: ${BACKEND_SECRET}
+  database:
+    client: pg
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+
+# Guest provider = log in with one click, no GitHub/Google OAuth to configure.
+# dangerouslyAllowOutsideDevelopment is required because the image runs
+# NODE_ENV=production.
+auth:
+  environment: development
+  providers:
+    guest:
+      dangerouslyAllowOutsideDevelopment: true
+
+integrations:
+  github:
+    - host: github.com
+      # Optional locally. Without it, discovery of a PUBLIC repo still works but
+      # is rate-limited; for a private fork a PAT (repo:read) is required.
+      token: ${GITHUB_TOKEN}
+
+# ── Software Catalog ──────────────────────────────────────────────
+# Entities come from the factory repo on GitHub (main). The postgres / whoami /
+# backstage entities already live there, so their Kubernetes tab will show the
+# pods THIS overlay just deployed locally — that's the validation.
+#
+# NOTE: this overlay's own `backstage-lab` System entity only appears once you
+# push it to main. The component entities are enough to validate the live view.
+catalog:
+  providers:
+    github:
+      forjateFactory:
+        organization: AItizate
+        catalogPath: /k8s/catalog/catalog-info.yaml
+        filters:
+          branch: main
+          repository: forjate
+        schedule:
+          frequency: { minutes: 30 }
+          timeout: { minutes: 3 }
+  rules:
+    - allow: [Domain, System, Component, Resource, API, Group, User, Location]
+
+# ── Kubernetes plugin ─────────────────────────────────────────────
+kubernetes:
+  serviceLocatorMethod:
+    type: multiTenant
+  clusterLocatorMethods:
+    - type: localKubectlProxy
+  customResources: []
+
+techdocs:
+  builder: external

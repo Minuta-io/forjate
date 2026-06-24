@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backstage
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backstage
+  template:
+    metadata:
+      labels:
+        app: backstage
+    spec:
+      # Grants the kubectl-proxy sidecar the read-only token from rbac.yaml.
+      serviceAccountName: backstage
+      containers:
+        - name: backstage
+          # Backstage ships no generic image — plugins are compiled in. Build
+          # your own app (`npx @backstage/create-app`, add the kubernetes +
+          # github catalog plugins) and push it here. See docs/apps/backstage.md.
+          image: ghcr.io/aitizate/backstage:latest
+          imagePullPolicy: IfNotPresent
+          # create-app's Dockerfile sets CMD (no ENTRYPOINT), so we must restate
+          # the binary in `command`; `args` then layers the config files, with
+          # the overlay-mounted app-config.extra.yaml taking precedence.
+          command: ["node", "packages/backend"]
+          args:
+            - "--config"
+            - "app-config.yaml"
+            - "--config"
+            - "app-config.production.yaml"
+            - "--config"
+            - "/app/app-config.extra.yaml"
+          ports:
+            - name: http
+              containerPort: 7007
+          env:
+            # --no-node-snapshot: kept from the image's Dockerfile (scaffolder).
+            # --no-network-family-autoselection: disables Node's "Happy Eyeballs"
+            #   dual-stack racing, which corrupts the bundled node-fetch's stream
+            #   on internal localhost:7007 service-to-service calls and breaks the
+            #   Kubernetes tab + search with ERR_STREAM_PREMATURE_CLOSE.
+            - name: NODE_OPTIONS
+              value: "--no-node-snapshot --no-network-family-autoselection"
+          envFrom:
+            - secretRef:
+                name: backstage-secret
+          volumeMounts:
+            - name: app-config
+              mountPath: /app/app-config.extra.yaml
+              subPath: app-config.extra.yaml
+          readinessProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+        # Exposes the in-cluster API on localhost:8001 using the pod's
+        # ServiceAccount. Backstage's localKubectlProxy locator targets this.
+        - name: kubectl-proxy
+          # rancher/kubectl is distroless (kubectl at /bin/kubectl) and reliably
+          # on Docker Hub — unlike bitnami/kubectl, which Broadcom pulled in 2025.
+          image: rancher/kubectl:v1.31.3
+          command: ["/bin/kubectl", "proxy", "--port=8001", "--address=127.0.0.1"]
+          ports:
+            - name: kube-proxy
+              containerPort: 8001
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "32Mi"
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+      volumes:
+        - name: app-config
+          configMap:
+            name: backstage-app-config

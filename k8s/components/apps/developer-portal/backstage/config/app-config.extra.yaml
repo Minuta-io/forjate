@@ -1,0 +1,70 @@
+# Backstage configuration overlaid on top of the image's baked-in app-config.yaml.
+# The deployment passes this file via `--config /app/app-config.extra.yaml`.
+#
+# This is the GENERIC default (ingress-fronted, GitHub discovery). Overlays
+# override it with a configMapGenerator using `behavior: replace` — see
+# k8s/overlays/backstage-lab/configs/app-config.extra.yaml for a local variant.
+#
+# Placeholders use ${VAR} interpolation resolved from the backstage-secret
+# (see secret.yaml). Hostnames are dummy values the tenant overlay patches.
+app:
+  # Patched by the overlay to the real public URL
+  baseUrl: https://dummy-backstage.example.com
+
+backend:
+  baseUrl: https://dummy-backstage.example.com
+  listen:
+    port: 7007
+  cors:
+    origin: https://dummy-backstage.example.com
+  # Signing key for backend-to-backend auth. Provide via secret.
+  auth:
+    keys:
+      - secret: ${BACKEND_SECRET}
+  database:
+    client: pg
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+
+integrations:
+  github:
+    - host: github.com
+      token: ${GITHUB_TOKEN}
+
+# ── Software Catalog ──────────────────────────────────────────────
+# One generated descriptor holds the whole factory catalog (Domain, Systems,
+# Components). Regenerate with scripts/generate-backstage-catalog.py. Add the
+# cluster's own tenant repos as extra providers here.
+catalog:
+  providers:
+    github:
+      forjateFactory:
+        organization: AItizate
+        catalogPath: /k8s/catalog/catalog-info.yaml
+        filters:
+          branch: main
+          repository: forjate
+        schedule:
+          frequency: { minutes: 30 }
+          timeout: { minutes: 3 }
+  rules:
+    - allow: [Domain, System, Component, Resource, API, Group, User, Location]
+
+# ── Kubernetes plugin ─────────────────────────────────────────────
+# localKubectlProxy talks to the kubectl-proxy sidecar, which uses the
+# in-cluster ServiceAccount token automatically (no token plumbing).
+# Entities are matched to live workloads via the per-entity label selector
+# (backstage.io/kubernetes-label-selector) in the catalog descriptor,
+# reusing the app.kubernetes.io/* labels kustomize already injects.
+kubernetes:
+  serviceLocatorMethod:
+    type: multiTenant
+  clusterLocatorMethods:
+    - type: localKubectlProxy
+  customResources: []
+
+techdocs:
+  builder: external

@@ -1,0 +1,105 @@
+# k8s/overlays/backstage-lab/kustomization.yaml
+#
+# Smallest overlay that proves Backstage works against infra running on your
+# LOCAL cluster (k3d / kind / minikube). Deliberately NOT built on ../../base:
+# no Traefik, cert-manager, oauth2-proxy or MinIO — you reach the UI with
+# `kubectl port-forward`, so there's nothing to configure and it deploys on any
+# bare cluster.
+#
+# What it deploys (all into the `backstage-lab` namespace):
+#   - backstage  + a kubectl-proxy sidecar (the developer portal)
+#   - postgres   (Backstage's database)
+#   - whoami     (a tiny sample workload, so you have something to SEE)
+#
+# In Backstage you then open the postgres / whoami / backstage catalog entities
+# (discovered from GitHub) and their Kubernetes tab shows the LIVE pods running
+# in your local cluster — matched via app.kubernetes.io/ait-component labels.
+#
+# See README.md for the full walkthrough.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: backstage-lab
+
+resources:
+  - namespace.yaml
+  - ../../components/apps/databases/postgres
+  - ../../components/apps/developer-portal/backstage
+  - ../../components/apps/whoami
+
+labels:
+  - pairs:
+      app.kubernetes.io/managed-by: kustomize
+      app.kubernetes.io/overlay: backstage-lab
+
+# The locally-built image (loaded into the cluster with `k3d image import`).
+# Tag :dev + imagePullPolicy: IfNotPresent (set in the component) means k8s uses
+# the imported image and never tries to pull it from a registry.
+images:
+  - name: ghcr.io/aitizate/backstage
+    newName: backstage-lab
+    newTag: dev
+
+# Local config: guest login (no OAuth setup), localhost baseUrl for port-forward,
+# in-cluster Kubernetes plugin. Replaces the component's generic app-config.
+configMapGenerator:
+  - name: backstage-app-config
+    behavior: replace
+    files:
+      - app-config.extra.yaml=configs/app-config.extra.yaml
+    options:
+      disableNameSuffixHash: true
+
+secretGenerator:
+  # Backstage backend secret + DB connection (see secrets/backstage.env.example)
+  - name: backstage-secret
+    envs:
+      - secrets/backstage.env
+    options:
+      disableNameSuffixHash: true
+  # Credentials Postgres initializes itself with — must match the POSTGRES_*
+  # values in backstage.env (Backstage logs in as this user).
+  - name: postgres-secret
+    envs:
+      - secrets/postgres.env
+    options:
+      disableNameSuffixHash: true
+
+patches:
+  # No cert-manager in this lab → drop the Certificate so apply needs no CRDs.
+  - target:
+      kind: Certificate
+      name: backstage-cert
+    patch: |
+      $patch: delete
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: backstage-cert
+  # No Traefik → the Ingress would route nowhere. Drop it; we use port-forward.
+  - target:
+      kind: Ingress
+      name: backstage
+    patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: backstage
+  - target:
+      kind: Ingress
+      name: whoami-ingress
+    patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: whoami-ingress
+  # Point Backstage's read-only ClusterRoleBinding at the SA in this namespace.
+  - target:
+      kind: ClusterRoleBinding
+      name: backstage-kubernetes-reader
+    patch: |
+      - op: replace
+        path: /subjects/0/namespace
+        value: backstage-lab

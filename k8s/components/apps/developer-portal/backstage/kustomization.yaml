@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Backstage developer portal — the catalog + live Kubernetes view of everything
+# the factory deploys.
+#
+# This component ships Backstage only. It needs a Postgres database: reference
+# the shared component from the overlay and point backstage-secret at it:
+#   resources:
+#     - ../../components/apps/databases/postgres
+#     - ../../components/apps/developer-portal/backstage
+#
+# The tenant overlay must also provide `backstage-secret` (see secret.yaml) and
+# patch the ingress host + certificate dnsNames + app.baseUrl/backend.baseUrl.
+#
+# See docs/apps/backstage.md for the full setup (image build, secrets, RBAC).
+
+resources:
+  - rbac.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - certificate.yaml
+  # - secret.yaml  # Tenant overlay must provide real credentials
+
+# app-config.extra.yaml is shipped as a generated ConfigMap so overlays can
+# override it with `behavior: replace` (see overlays/backstage-lab). The name
+# stays stable (no hash suffix) so deployment.yaml's volume ref resolves.
+configMapGenerator:
+  - name: backstage-app-config
+    files:
+      - app-config.extra.yaml=config/app-config.extra.yaml
+    options:
+      disableNameSuffixHash: true
+
+labels:
+  - pairs:
+      app.kubernetes.io/ait-component: backstage
