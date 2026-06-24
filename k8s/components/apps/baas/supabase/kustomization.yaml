@@ -1,0 +1,44 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Supabase — self-hosted BaaS (Postgres + Auth + REST + Realtime + Storage + Studio)
+# fronted by a Kong API gateway. Reusable factory component.
+# Docs: docs/apps/supabase.md
+#
+# Sub-services (one directory each, mirrors auth/gotrue-auth layout):
+#   - db/       — Postgres with Supabase roles/extensions (supabase/postgres)
+#   - auth/     — GoTrue (JWT issuer, user management)
+#   - rest/     — PostgREST (auto REST API over the DB)
+#   - realtime/ — Realtime server (DB changes over websockets)
+#   - storage/  — storage-api + imgproxy (S3-like file storage)
+#   - meta/     — postgres-meta (DB introspection for Studio)
+#   - kong/     — API gateway: single entrypoint routing /auth /rest /realtime /storage
+#   - studio/   — Supabase Studio admin UI
+#
+# Shared config:
+#   - supabase-secret  (secret.yaml)    — JWT secret, anon/service keys, DB password
+#   - supabase-config  (configmap.yaml) — public URLs patched per overlay
+#
+# Tenant overlay MUST patch (see docs/apps/supabase.md):
+#   - supabase-secret: real JWT_SECRET + regenerated ANON_KEY/SERVICE_ROLE_KEY + POSTGRES_PASSWORD
+#   - supabase-config: SITE_URL / API_EXTERNAL_URL / SUPABASE_PUBLIC_URL (real hostnames)
+#   - supabase-kong-ingress + supabase-studio-ingress: real hostnames
+#
+# The committed defaults are the canonical Supabase DEMO keys (matching the demo
+# JWT secret) so the stack boots out-of-the-box for a lab. NOT for production.
+
+resources:
+  - secret.yaml
+  - configmap.yaml
+  - ./db/
+  - ./auth/
+  - ./rest/
+  - ./realtime/
+  - ./storage/
+  - ./meta/
+  - ./kong/
+  - ./studio/
+
+labels:
+  - pairs:
+      app.kubernetes.io/ait-component: supabase

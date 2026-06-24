@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-db-init
+data:
+  # Runs once on an empty data dir (standard postgres entrypoint). Aligns every
+  # Supabase service role to POSTGRES_PASSWORD so the rest of the stack can
+  # connect with a single shared password. Idempotent / guarded per role.
+  00-init-roles.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    align_role() {
+      local role="$1"
+      psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-SQL
+        DO \$\$
+        BEGIN
+          IF EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN
+            EXECUTE format('ALTER ROLE %I WITH PASSWORD %L', '${role}', '${POSTGRES_PASSWORD}');
+          END IF;
+        END
+        \$\$;
+    SQL
+    }
+    for r in authenticator supabase_auth_admin supabase_storage_admin supabase_admin supabase_read_only_user pgbouncer; do
+      echo "Aligning role: $r"
+      align_role "$r" || echo "  (role $r not present, skipping)"
+    done

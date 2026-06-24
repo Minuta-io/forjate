@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: supabase-realtime
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: supabase-realtime
+  template:
+    metadata:
+      labels:
+        app: supabase-realtime
+    spec:
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.36
+          command: ["sh", "-c", "until nc -z supabase-db 5432; do echo waiting for db; sleep 2; done"]
+      containers:
+        - name: realtime
+          image: supabase/realtime:v2.30.34
+          # Run migrations + seed the _realtime schema, then start the server.
+          command: ["sh", "-c"]
+          args:
+            - >-
+              /app/bin/migrate &&
+              /app/bin/realtime eval 'Realtime.Release.seeds(Realtime.Repo)' &&
+              /app/bin/server
+          ports:
+            - containerPort: 4000
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          env:
+            - name: PORT
+              value: "4000"
+            - name: DB_HOST
+              value: "supabase-db"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_USER
+              value: "supabase_admin"
+            - name: DB_NAME
+              value: "postgres"
+            - name: DB_AFTER_CONNECT_QUERY
+              value: "SET search_path TO _realtime"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: supabase-secret
+                  key: POSTGRES_PASSWORD
+            - name: API_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: supabase-secret
+                  key: JWT_SECRET
+            - name: SECRET_KEY_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: supabase-secret
+                  key: SECRET_KEY_BASE
+            - name: DB_ENC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: supabase-secret
+                  key: DB_ENC_KEY
+            - name: APP_NAME
+              value: "realtime"
+            - name: SEED_SELF_HOST
+              value: "true"
+            - name: RUN_JANITOR
+              value: "true"
+            - name: ERL_AFLAGS
+              value: "-proto_dist inet_tcp"
+            - name: DNS_NODES
+              value: "''"
+            - name: RLIMIT_NOFILE
+              value: "10000"
+          readinessProbe:
+            tcpSocket:
+              port: 4000
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 4000
+            initialDelaySeconds: 45
+            periodSeconds: 20
+      restartPolicy: Always

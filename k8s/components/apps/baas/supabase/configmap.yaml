@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: supabase-config
+data:
+  # Public-facing URLs — patch these per overlay with real hostnames.
+  # SITE_URL is where the frontend lives (used by GoTrue for redirects).
+  SITE_URL: "https://app.example.com"
+  # API_EXTERNAL_URL / SUPABASE_PUBLIC_URL is the Kong gateway public URL.
+  API_EXTERNAL_URL: "https://supabase.example.com"
+  SUPABASE_PUBLIC_URL: "https://supabase.example.com"
+  ADDITIONAL_REDIRECT_URLS: ""
+  # Org/project labels shown in Studio.
+  STUDIO_DEFAULT_ORGANIZATION: "Default Organization"
+  STUDIO_DEFAULT_PROJECT: "Default Project"
